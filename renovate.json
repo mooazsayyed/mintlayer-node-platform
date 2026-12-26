@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  "labels": ["dependencies"],
+  "vulnerabilityAlerts": { "labels": ["security"], "schedule": ["at any time"] },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Mintlayer node image tag and digest in the Helm values",
+      "managerFilePatterns": ["/deploy/helm/.+/values\\.yaml$/"],
+      "matchStrings": ["repository: docker\\.io/(?<depName>mintlayer/node-daemon)\\s+tag: \"(?<currentValue>[^\"]+)\"\\s+(?:#.*\\s+)?digest: (?<currentDigest>sha256:[a-f0-9]+)"],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

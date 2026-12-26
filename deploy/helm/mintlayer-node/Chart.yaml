@@ -1,0 +1,13 @@
+apiVersion: v2
+name: mintlayer-node
+description: A Mintlayer node-daemon on Kubernetes. Independent project, not affiliated with Mintlayer.
+type: application
+version: 0.1.0
+appVersion: "1.5.2"
+keywords: [mintlayer, blockchain, bitcoin, node, prometheus]
+home: https://github.com/mooazsayyed/mintlayer-node-platform
+sources:
+  - https://github.com/mintlayer/mintlayer-core
+maintainers:
+  - name: Mooaz Sayyed
+    url: https://mooazsayyed.com

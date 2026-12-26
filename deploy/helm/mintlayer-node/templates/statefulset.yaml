@@ -1,0 +1,91 @@
+{{- $ports := include "mln.ports" . | fromYaml -}}
+{{- $prefix := include "mln.envPrefix" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "mln.fullname" . }}
+  labels: {{- include "mln.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "mln.fullname" . }}-p2p
+  replicas: 1
+  selector:
+    matchLabels: {{- include "mln.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "mln.labels" . | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "mln.fullname" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.node.uid }}
+        runAsGroup: {{ .Values.node.uid }}
+        fsGroup: {{ .Values.node.uid }}
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: node
+          image: {{ include "mln.image" .Values.node.image }}
+          imagePullPolicy: {{ .Values.node.image.pullPolicy }}
+          # Bypass the image's root-only gosu entrypoint; see values.yaml.
+          command: ["node-daemon", "{{ .Values.network }}"]
+          env:
+            - { name: HOME, value: /home/mintlayer }
+            - { name: RUST_LOG, value: {{ .Values.node.logLevel | quote }} }
+            - { name: {{ $prefix }}RPC_BIND_ADDRESS, value: "0.0.0.0:{{ $ports.rpc }}" }
+            - { name: {{ $prefix }}P2P_BIND_ADDRESSES, value: "0.0.0.0:{{ $ports.p2p }}" }
+            - name: {{ $prefix }}RPC_USERNAME
+              valueFrom: { secretKeyRef: { name: {{ include "mln.secretName" . }}, key: username } }
+            - name: {{ $prefix }}RPC_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "mln.secretName" . }}, key: password } }
+            {{- with .Values.node.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: p2p, containerPort: {{ $ports.p2p }}, protocol: TCP }
+            - { name: rpc, containerPort: {{ $ports.rpc }}, protocol: TCP }
+          # The node has no health endpoint, so both probes only check that the
+          # RPC port accepts connections. They do not prove the node is synced.
+          livenessProbe:
+            tcpSocket: { port: rpc }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+          readinessProbe:
+            tcpSocket: { port: rpc }
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.node.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /home/mintlayer }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- with .Values.persistence.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}

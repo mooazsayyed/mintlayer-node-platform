@@ -1,0 +1,31 @@
+{{- $ports := include "mln.ports" . | fromYaml -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "mln.fullname" . }}
+  labels: {{- include "mln.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# P2P: the only port meant for the outside world.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mln.fullname" . }}-p2p
+  labels: {{- include "mln.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.p2pType }}
+  selector: {{- include "mln.selectorLabels" . | nindent 4 }}
+  ports:
+    - { name: p2p, port: {{ $ports.p2p }}, targetPort: p2p, protocol: TCP }
+---
+# RPC: cluster-internal only, plaintext, guarded by the NetworkPolicy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mln.fullname" . }}-rpc
+  labels: {{- include "mln.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "mln.selectorLabels" . | nindent 4 }}
+  ports:
+    - { name: rpc, port: {{ $ports.rpc }}, targetPort: rpc, protocol: TCP }

@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege by default; jobs that publish ask for more.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    name: chart - lint and validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: azure/setup-helm@bf6a7d304bc2fdb57e0331155b7ebf2c504acf0a # v4
+      - name: helm lint
+        run: helm lint --strict deploy/helm/mintlayer-node
+      - name: render every supported shape
+        run: |
+          c=deploy/helm/mintlayer-node
+          mkdir -p rendered
+          helm template t $c > rendered/testnet.yaml
+          helm template t $c --set network=mainnet > rendered/mainnet.yaml
+          helm template t $c --set rpc.existingSecret=from-openbao > rendered/existing-secret.yaml
+          # A bad network name must fail the render, not produce a broken pod.
+          ! helm template t $c --set network=nope >/dev/null 2>&1
+      - name: kubeconform (strict)
+        run: |
+          docker run --rm -v "$PWD/rendered:/r:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary /r
+      - name: hardening assertions
+        run: |
+          f=rendered/testnet.yaml
+          grep -q 'runAsNonRoot: true' $f
+          test "$(grep -c 'readOnlyRootFilesystem: true' $f)" -eq 1
+          test "$(grep -c 'allowPrivilegeEscalation: false' $f)" -eq 1
+          grep -q 'automountServiceAccountToken: false' $f
+          grep -q 'node-daemon@sha256:' $f
+          ! grep -q 'type: LoadBalancer' $f
+          echo "hardening assertions passed" >> "$GITHUB_STEP_SUMMARY"
+
+  upstream-repro:
+    name: reproduce upstream docker README behaviour
+    # Never fails the build: it records
+    # what the published image does when run exactly as its README says.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: run node-daemon the way build-tools/docker/README.md documents
+        run: |
+          img=mintlayer/node-daemon:1.5.2
+          docker pull -q "$img"
+          mkdir -p "$HOME/.mintlayer"
+          set +e
+          docker run -d --name readme --user "$(id -u):$(id -g)" \
+            -v "$HOME/.mintlayer:/root/.mintlayer" "$img" node-daemon testnet --rpc-bind-address 0.0.0.0:13030
+          sleep 20
+          state=$(docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}}' readme)
+          logs=$(docker logs readme 2>&1 | tail -20)
+          files=$(ls -A "$HOME/.mintlayer" | head)
+          {
+            echo "## Upstream README reproduction ($img)"
+            echo
+            echo "Command: \`docker run --user \$(id -u):\$(id -g) -v ~/.mintlayer:/root/.mintlayer $img node-daemon testnet\`"
+            echo
+            echo "- container state after 20s: \`$state\`"
+            echo "- files written to the mounted host directory: \`${files:-none}\`"
+            echo
+            echo '```'
+            echo "$logs"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          docker rm -f readme >/dev/null

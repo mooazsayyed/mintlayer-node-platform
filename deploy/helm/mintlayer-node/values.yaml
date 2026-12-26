@@ -1,0 +1,53 @@
+# Network the node joins: testnet or mainnet. Ports follow the node's defaults.
+network: testnet
+
+ports:
+  testnet: { p2p: 13031, rpc: 13030 }
+  mainnet: { p2p: 3031, rpc: 3030 }
+
+node:
+  image:
+    repository: docker.io/mintlayer/node-daemon
+    tag: "1.5.2"
+    # Pinned by digest: the tag can move, the digest cannot.
+    digest: sha256:789dac9920257433771115c8da7d179b57aaeb49a30957650fc0646dace0735f
+    pullPolicy: IfNotPresent
+  # The upstream image starts as root and drops to uid 10001 with gosu after a
+  # runtime chown. We skip that entrypoint and run the binary directly as
+  # 10001, so the pod passes runAsNonRoot and a read-only root filesystem.
+  uid: 10001
+  extraEnv: []
+  # RUST_LOG for the node.
+  logLevel: info
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+
+rpc:
+  # Name of an existing Secret with keys "username" and "password", for
+  # example one written by External Secrets Operator from Vault/OpenBao.
+  # Empty: the chart creates one with a random password and keeps it across
+  # upgrades.
+  existingSecret: ""
+  username: mintlayer
+
+persistence:
+  size: 20Gi
+  storageClassName: ""
+  accessModes: [ReadWriteOnce]
+
+service:
+  # P2P must be reachable by peers. ClusterIP is enough inside kind; use
+  # LoadBalancer or NodePort on a real cluster for inbound peers.
+  p2pType: ClusterIP
+  # RPC is plaintext HTTP with no TLS in the node. It stays ClusterIP and is
+  # further restricted by the NetworkPolicy below. Never expose it directly.
+
+networkPolicy:
+  enabled: true
+  # Pods allowed to call the RPC port need this label.
+  rpcClientLabel: { mintlayer.io/rpc-client: "true" }
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
