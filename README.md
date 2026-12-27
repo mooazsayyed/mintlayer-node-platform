@@ -40,7 +40,8 @@ The CI node only has the first few thousand blocks. A full mainnet sync is runni
 - Pull requests are blocked if they contain a secret or a serious Kubernetes mistake.
 - The containers in these charts run as a normal user with a read-only filesystem, and their images are pinned by digest.
 - Only the scanner and API can reach their database. Only labelled pods can reach the node.
-- On 27 December 2026, Trivy found 29 High CVEs with a fix in each of the two 1.4.5 images and none in the 1.5.2 images, so moving to green is also the security update.
+- On 27 December 2026, Trivy found 12 High CVEs with a fix in each of the two 1.4.5 images and none in the 1.5.2 images, so moving to green is also the security update.
+- A scan runs every morning. It opens an issue when an image has a High or Critical CVE with a fix, and closes it once the image is clean or no longer used.
 
 ## Run it
 
