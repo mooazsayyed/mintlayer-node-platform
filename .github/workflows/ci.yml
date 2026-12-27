@@ -34,6 +34,7 @@ jobs:
           helm template t $c --set rpc.existingSecret=from-openbao > rendered/existing-secret.yaml
           helm template blue deploy/helm/mintlayer-api > rendered/blue.yaml
           helm template green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml > rendered/green.yaml
+          cp deploy/live/*.yaml rendered/
           # A bad network name must fail the render, not produce a broken pod.
           ! helm template t $c --set network=nope >/dev/null 2>&1
       - name: kubeconform (strict)
