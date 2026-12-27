@@ -2,7 +2,7 @@
 
 Helm charts that run [Mintlayer's](https://github.com/mintlayer/mintlayer-core) published images on Kubernetes: the node, and the scanner, database and API that read from it.
 
-**Status: early work.** One node and two copies of the API: "blue" (1.4.5) and "green" (1.5.2). Argo CD switches users between them. TLS and monitoring are still being designed.
+**Status: early work.** One node and two copies of the API: "blue" (1.4.5) and "green" (1.5.2). Argo CD switches users between them. TLS is still being designed.
 
 ## What the node chart does
 
@@ -54,6 +54,14 @@ After this, one line in [deploy/live/api.yaml](deploy/live/api.yaml) decides who
 2. Change `blue` to `green` in a pull request and merge it
 3. Argo CD applies it
 4. If something is wrong, `git revert` sends users back to blue
+
+### Monitoring
+
+```bash
+sudo ./scripts/monitoring.sh
+```
+
+This installs Prometheus, Grafana and five alerts: node down, node stuck, API down, API behind the node, and a mainnet rule change less than 30 days away. The node and API have no metrics of their own, so [json_exporter](https://github.com/prometheus-community/json_exporter) reads them.
 
 ---
 

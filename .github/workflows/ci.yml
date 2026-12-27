@@ -40,6 +40,11 @@ jobs:
       - name: kubeconform (strict)
         run: |
           docker run --rm -v "$PWD/rendered:/r:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary /r
+      - name: alerts fire when they should, and only then
+        run: |
+          mkdir alerts && cp tests/alerts_test.yaml alerts/
+          yq .spec deploy/monitoring/alerts.yaml > alerts/rules.yaml
+          docker run --rm -v "$PWD/alerts:/a:ro" -w /a --entrypoint promtool "docker.io/prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c" test rules alerts_test.yaml
       - name: hardening assertions
         run: |
           f=rendered/testnet.yaml
@@ -81,8 +86,8 @@ jobs:
       # shortcut: report only, block once we build our own patched copies.
       - name: CVEs with a fix in the images we deploy (report)
         run: |
-          images=$(awk '$1 == "repository:" { r = $2 } $1 == "digest:" { print r "@" $2 }' deploy/helm/*/*.yaml)
-          test "$(wc -w <<< "$images")" -eq 6
+          images=$(awk '$1 == "repository:" { r = $2 } $1 == "digest:" { print r "@" $2 }' deploy/helm/*/*.yaml; grep -ohE '[a-z./-]+@sha256:[a-f0-9]+' deploy/monitoring/exporter.yaml)
+          test "$(wc -w <<< "$images")" -eq 7
           for image in $images; do
             docker run --rm -v "$RUNNER_TEMP/trivy:/root/.cache" "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed "$image" > report.txt
             cat report.txt
