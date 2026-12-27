@@ -48,6 +48,41 @@ jobs:
           ! grep -q 'type: LoadBalancer' $f
           echo "hardening assertions passed" >> "$GITHUB_STEP_SUMMARY"
 
+  scan:
+    name: scan - secrets and misconfigurations
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: secrets, whole git history (blocks)
+        run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS" git /repo --redact --verbose
+      - name: Helm and Kubernetes misconfigurations, High and Critical (blocks)
+        run: docker run --rm -v "$PWD:/repo:ro" "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /repo
+      - name: prove the gate rejects a privileged pod
+        run: |
+          mkdir "$RUNNER_TEMP/bad"
+          cat > "$RUNNER_TEMP/bad/pod.yaml" <<'YAML'
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: bad }
+          spec:
+            containers:
+              - { name: bad, image: "busybox:1", securityContext: { privileged: true } }
+          YAML
+          rc=0
+          docker run --rm -v "$RUNNER_TEMP/bad:/bad:ro" "$TRIVY" config --quiet --severity HIGH,CRITICAL --exit-code 42 /bad || rc=$?
+          test "$rc" -eq 42
+      # shortcut: report only, block once we build our own patched copy of this image.
+      - name: CVEs with a fix in Mintlayer's node image (report)
+        run: |
+          image="docker.io/mintlayer/node-daemon@$(awk '$1 == "digest:" { print $2 }' deploy/helm/mintlayer-node/values.yaml)"
+          docker run --rm "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed "$image" > report.txt
+          cat report.txt
+          { echo "## $image"; echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   upstream-repro:
     name: reproduce upstream docker README behaviour
     # Never fails the build: it records
