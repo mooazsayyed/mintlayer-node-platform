@@ -33,6 +33,7 @@ jobs:
           helm template t $c --set network=mainnet > rendered/mainnet.yaml
           helm template t $c --set rpc.existingSecret=from-openbao > rendered/existing-secret.yaml
           helm template blue deploy/helm/mintlayer-api > rendered/blue.yaml
+          helm template green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml > rendered/green.yaml
           # A bad network name must fail the render, not produce a broken pod.
           ! helm template t $c --set network=nope >/dev/null 2>&1
       - name: kubeconform (strict)
@@ -79,8 +80,8 @@ jobs:
       # shortcut: report only, block once we build our own patched copies.
       - name: CVEs with a fix in the images we deploy (report)
         run: |
-          images=$(awk '$1 == "repository:" { r = $2 } $1 == "digest:" { print r "@" $2 }' deploy/helm/*/values.yaml)
-          test "$(wc -w <<< "$images")" -eq 4
+          images=$(awk '$1 == "repository:" { r = $2 } $1 == "digest:" { print r "@" $2 }' deploy/helm/*/*.yaml)
+          test "$(wc -w <<< "$images")" -eq 6
           for image in $images; do
             docker run --rm -v "$RUNNER_TEMP/trivy:/root/.cache" "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed "$image" > report.txt
             cat report.txt

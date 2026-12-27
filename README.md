@@ -2,7 +2,7 @@
 
 Helm charts that run [Mintlayer's](https://github.com/mintlayer/mintlayer-core) published images on Kubernetes: the node, and the scanner, database and API that read from it.
 
-**Status: early work.** One node and one copy of the API ("blue"). The second copy for safe upgrades, GitOps deployment and monitoring are still being designed.
+**Status: early work.** One node and two copies of the API: "blue" (1.4.5) and "green" (1.5.2). Switching users between them, GitOps deployment and monitoring are still being designed.
 
 ## What the node chart does
 
@@ -31,6 +31,13 @@ With a mainnet node running, this adds the scanner, Postgres and API at version 
 
 ```bash
 helm install blue deploy/helm/mintlayer-api -n mintlayer
+```
+
+The next version runs beside it:
+
+```bash
+helm install green deploy/helm/mintlayer-api -n mintlayer -f deploy/helm/mintlayer-api/green.yaml
+sudo ./scripts/compare.sh   # is green caught up, and does it match blue?
 ```
 
 Each release has its own database, because a scanner deletes and rebuilds any database written by a different storage version. Scanner and API settings are in [values.yaml](deploy/helm/mintlayer-api/values.yaml).

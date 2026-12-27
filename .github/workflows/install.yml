@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
-      - run: shellcheck scripts/install.sh
+      - run: shellcheck scripts/*.sh
       - name: install
         run: sudo ./scripts/install.sh testnet
       - name: run it again, the node pod must not be replaced
@@ -34,7 +34,7 @@ jobs:
           $K logs ml-mintlayer-node-0 --tail=30
 
   blue:
-    name: run blue (1.4.5) against a real mainnet node
+    name: run blue (1.4.5) and green (1.5.2) against a real mainnet node
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -64,6 +64,26 @@ jobs:
             -d '{"jsonrpc":"2.0","id":1,"method":"chainstate_block_id_at_height","params":[1000]}' | jq -r .result)
           echo "block 1000: api=$from_api node=$from_node"
           test -n "$from_api" && test "$from_api" = "$from_node"
+      - name: install green next to blue
+        run: $HELM install green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml --wait --timeout 8m
+      - name: compare finds the same blocks, and refuses to switch while syncing
+        run: |
+          for _ in $(seq 30); do
+            rc=0; sudo ./scripts/compare.sh > out.txt || rc=$?
+            grep -q "^SAME" out.txt && break
+            sleep 5
+          done
+          cat out.txt
+          grep -q "^SAME" out.txt && grep -q "^NOT READY" out.txt && test "$rc" -eq 1
+      - name: compare catches different data
+        run: |
+          # Swap blocks 1 and 2 in green, then expect a mismatch.
+          $K scale deployment green-scanner --replicas=0
+          $K wait --for=delete pod -l app.kubernetes.io/instance=green,app.kubernetes.io/component=scanner --timeout=60s
+          $K exec green-postgres-0 -- psql -U mintlayer -c "UPDATE ml.blocks SET block_height = 3 - block_height WHERE block_height IN (1, 2)"
+          rc=0; sudo ./scripts/compare.sh > out.txt || rc=$?
+          cat out.txt
+          grep -q "^MISMATCH" out.txt && test "$rc" -eq 1
       - name: an unknown pod cannot reach the database
         run: |
           image=$($K get pod blue-postgres-0 -o jsonpath='{.spec.containers[0].image}')
