@@ -17,7 +17,13 @@ A Helm chart that runs [Mintlayer's](https://github.com/mintlayer/mintlayer-core
 helm install ml deploy/helm/mintlayer-node
 ```
 
-This starts a testnet node. Settings are in [values.yaml](deploy/helm/mintlayer-node/values.yaml).
+No cluster yet? On an empty Ubuntu VM, this installs Kubernetes (RKE2) and the node in one go:
+
+```bash
+sudo ./scripts/install.sh testnet
+```
+
+Both start a testnet node. Settings are in [values.yaml](deploy/helm/mintlayer-node/values.yaml).
 
 ---
 
