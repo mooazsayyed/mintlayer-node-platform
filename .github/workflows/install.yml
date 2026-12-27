@@ -2,7 +2,7 @@ name: install
 
 on:
   pull_request:
-    paths: ["scripts/**", "deploy/helm/**", ".github/workflows/install.yml"]
+    paths: ["scripts/**", "deploy/**", "argocd/**", ".github/workflows/install.yml"]
   workflow_dispatch:
 
 permissions:
@@ -101,3 +101,69 @@ jobs:
         run: |
           $K get pods
           for c in postgres scanner api; do echo "--- $c"; $K logs -l app.kubernetes.io/component=$c --tail=25 | cut -c1-300; done
+
+  switch:
+    name: switch users to green and back with Git
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      K: sudo KUBECONFIG=/etc/rancher/rke2/rke2.yaml /var/lib/rancher/rke2/bin/kubectl
+      HELM: sudo KUBECONFIG=/etc/rancher/rke2/rke2.yaml /usr/local/bin/helm -n mintlayer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: sudo ./scripts/install.sh mainnet
+      - name: install blue, green and Argo CD side by side
+        run: |
+          $HELM install blue deploy/helm/mintlayer-api --wait --timeout 8m & blue=$!
+          $HELM install green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml --wait --timeout 8m & green=$!
+          sudo ./scripts/argocd.sh & argo=$!
+          wait $blue; wait $green; wait $argo
+      - name: point Argo CD at a throwaway copy of this branch
+        # A pull request cannot push test commits to GitHub, so the runner serves its own Git repo.
+        run: |
+          mkdir -p "$RUNNER_TEMP/git/repo" && cp -r deploy "$RUNNER_TEMP/git/repo/"
+          cd "$RUNNER_TEMP/git/repo"
+          git init -q -b main && git config user.name ci && git config user.email ci@example.invalid
+          git add -A && git commit -q -m start
+          git daemon --reuseaddr --export-all --detach --base-path="$RUNNER_TEMP/git"
+          ip=$($K get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+          echo "IP=$ip" >> "$GITHUB_ENV"
+          $K -n argocd patch application live --type merge -p "{\"spec\":{\"source\":{\"repoURL\":\"git://$ip/repo\"}}}"
+      - name: switch, undo a manual change, and roll back, while a user keeps asking
+        run: |
+          live() { $K -n mintlayer get endpointslice -l kubernetes.io/service-name=api -o jsonpath='{.items[*].endpoints[*].targetRef.name}'; }
+          expect() { # wait until only this colour serves users
+            start=$(date +%s)
+            $K -n argocd annotate application live argocd.argoproj.io/refresh=normal --overwrite >/dev/null
+            for _ in $(seq 60); do
+              [[ "$(live)" == "$1"-api-* ]] && { echo "$1 is live after $(( $(date +%s) - start ))s"; return; }
+              sleep 1
+            done
+            echo "$1 never went live, serving: $(live)"; $K -n argocd get application live -o yaml | tail -40; return 1
+          }
+          expect blue
+          for _ in $(seq 30); do curl -sf "http://$IP/api/v2/chain/tip" && break; sleep 2; done; echo
+
+          while :; do curl -s -o /dev/null --max-time 5 -w '%{http_code}\n' "http://$IP/api/v2/chain/tip"; sleep 0.1; done > codes.txt & user=$!
+          sleep 3
+          cd "$RUNNER_TEMP/git/repo"
+          sed -i 's/instance: blue #/instance: green #/' deploy/live/api.yaml
+          git commit -qam "Switch users to green"
+          expect green
+          $K -n mintlayer patch service api -p '{"spec":{"selector":{"app.kubernetes.io/instance":"blue"}}}'
+          sleep 2
+          expect green
+          git revert --no-edit HEAD >/dev/null
+          expect blue
+          sleep 3
+          kill $user; cd - >/dev/null
+          echo "requests during both switches, by status:"; sort codes.txt | uniq -c
+          test "$(grep -c '^200$' codes.txt)" -ge 50
+          ! grep -v '^200$' codes.txt
+      - name: state
+        if: always()
+        run: |
+          $K get pods -A
+          $K -n argocd get application live
+          $K -n mintlayer get ingress

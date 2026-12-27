@@ -1,0 +1,22 @@
+# Argo CD watches deploy/live on main and applies every change.
+# Only the switch is here so far. The node, blue and green are still installed
+# with Helm: their charts create random passwords, which Argo CD would change on
+# every render. They move here once the passwords come from OpenBao.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: live
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/mooazsayyed/mintlayer-node-platform.git
+    targetRevision: main
+    path: deploy/live
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mintlayer
+  syncPolicy:
+    automated:
+      # Undo changes made by hand in the cluster.
+      selfHeal: true

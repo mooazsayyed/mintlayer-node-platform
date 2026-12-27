@@ -2,7 +2,7 @@
 
 Helm charts that run [Mintlayer's](https://github.com/mintlayer/mintlayer-core) published images on Kubernetes: the node, and the scanner, database and API that read from it.
 
-**Status: early work.** One node and two copies of the API: "blue" (1.4.5) and "green" (1.5.2). Switching users between them, GitOps deployment and monitoring are still being designed.
+**Status: early work.** One node and two copies of the API: "blue" (1.4.5) and "green" (1.5.2). Argo CD switches users between them. TLS and monitoring are still being designed.
 
 ## What the node chart does
 
@@ -41,6 +41,19 @@ sudo ./scripts/compare.sh   # is green caught up, and does it match blue?
 ```
 
 Each release has its own database, because a scanner deletes and rebuilds any database written by a different storage version. Scanner and API settings are in [values.yaml](deploy/helm/mintlayer-api/values.yaml).
+
+### Switch users to the new version
+
+```bash
+sudo ./scripts/argocd.sh
+```
+
+After this, one line in [deploy/live/api.yaml](deploy/live/api.yaml) decides who is live:
+
+1. `scripts/compare.sh` says `READY`
+2. Change `blue` to `green` in a pull request and merge it
+3. Argo CD applies it
+4. If something is wrong, `git revert` sends users back to blue
 
 ---
 
