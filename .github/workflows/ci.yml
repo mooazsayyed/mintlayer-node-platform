@@ -133,7 +133,7 @@ jobs:
             -v "$data:/home/mintlayer/.mintlayer" "$node" node-daemon testnet --rpc-bind-address 0.0.0.0:13030
           sleep 20
           docker inspect -f 'node: {{.State.Status}}' fixed | tee state.txt
-          docker top fixed -o uid,args
+          docker top fixed -o pid,uid,args
           find "$data" -maxdepth 2 -printf '%u %p\n' | sed "s|$data|DATA|"
           cookie=$(cd "$data" && ls */.cookie)
           echo "wallet, mounted the README way:"
