@@ -1,0 +1,12 @@
+# The next version. Only the images differ from blue (values.yaml):
+#   helm install green deploy/helm/mintlayer-api -n mintlayer -f deploy/helm/mintlayer-api/green.yaml
+scanner:
+  image:
+    repository: docker.io/mintlayer/api-blockchain-scanner-daemon
+    tag: "1.5.2"
+    digest: sha256:2b7fd5da7fb1ea784f2db2a749cdbed3a34d5d5edca499410d09ca92ad9119b6
+api:
+  image:
+    repository: docker.io/mintlayer/api-web-server
+    tag: "1.5.2"
+    digest: sha256:d919b70fdeb4d28d94b6c62a03f592882bc0accfede6c5199a7dea87f8455e24
