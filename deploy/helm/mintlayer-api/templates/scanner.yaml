@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-scanner
+  labels: {{- include "api.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # Never two scanners on one database, not even during an update.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "api.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: scanner
+  template:
+    metadata:
+      labels:
+        {{- include "api.labels" . | nindent 8 }}
+        app.kubernetes.io/component: scanner
+        # The node's NetworkPolicy lets in only pods with this label.
+        mintlayer.io/rpc-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "api.podSecurity" . | nindent 8 }}
+      containers:
+        # No probes: the scanner opens no port. It exits if it loses the
+        # database, and Kubernetes starts it again.
+        - name: scanner
+          image: "{{ .Values.scanner.image.repository }}@{{ .Values.scanner.image.digest }}"
+          command: [api-blockchain-scanner-daemon]
+          env: {{- include "api.env" (dict "root" . "prefix" "ML_API_SCANNER_DAEMON") | nindent 12 }}
+          securityContext: {{- include "api.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.scanner.resources | nindent 12 }}

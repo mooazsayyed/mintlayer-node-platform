@@ -1,0 +1,40 @@
+# One release of this chart is one colour. Each colour has its own database:
+#   helm install blue deploy/helm/mintlayer-api -n mintlayer
+network: mainnet
+
+# The node this copy reads from: the mintlayer-node chart, same namespace.
+node:
+  host: ml-mintlayer-node-rpc
+  port: 3030
+  # Secret with the keys "username" and "password".
+  secret: ml-mintlayer-node-rpc
+
+# Scanner and API must be the same version: they share a database format.
+scanner:
+  image:
+    repository: docker.io/mintlayer/api-blockchain-scanner-daemon
+    tag: "1.4.5"
+    digest: sha256:ccea07c749608fd36e0afd3f65bfea6265c08fbe8f0666a08fdc29a0186b587b
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 2Gi }
+
+api:
+  image:
+    repository: docker.io/mintlayer/api-web-server
+    tag: "1.4.5"
+    digest: sha256:870c5233c2fba6ae476f10115e047078d61801063f246f2f5840d738f169b75e
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 1Gi }
+
+postgres:
+  image:
+    repository: docker.io/library/postgres
+    tag: "17.12"
+    digest: sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+  storage: 100Gi
+  storageClassName: ""
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 4Gi }
