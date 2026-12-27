@@ -1,0 +1,35 @@
+name: daily scan
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # 09:17 in Abu Dhabi
+  workflow_dispatch:
+  # On a pull request it only prints what it would do.
+  pull_request:
+    paths: ["scripts/daily-scan.sh", "scripts/images.sh", "tests/daily_scan_test.sh", ".github/workflows/daily-scan.yml"]
+
+permissions:
+  contents: read
+
+concurrency: daily-scan
+
+jobs:
+  scan:
+    name: daily scan of the images we use
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: test the scan's decisions
+        run: shellcheck scripts/*.sh tests/*.sh && ./tests/daily_scan_test.sh
+      - name: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CACHE: ${{ runner.temp }}/trivy
+          DRY_RUN: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: ./scripts/daily-scan.sh

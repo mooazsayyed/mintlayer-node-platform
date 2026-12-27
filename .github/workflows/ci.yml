@@ -86,7 +86,7 @@ jobs:
       # shortcut: report only, block once we build our own patched copies.
       - name: CVEs with a fix in the images we deploy (report)
         run: |
-          images=$(awk '$1 == "repository:" { r = $2 } $1 == "digest:" { print r "@" $2 }' deploy/helm/*/*.yaml; grep -ohE '[a-z./-]+@sha256:[a-f0-9]+' deploy/monitoring/exporter.yaml)
+          images=$(./scripts/images.sh)
           test "$(wc -w <<< "$images")" -eq 7
           for image in $images; do
             docker run --rm -v "$RUNNER_TEMP/trivy:/root/.cache" "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed "$image" > report.txt
