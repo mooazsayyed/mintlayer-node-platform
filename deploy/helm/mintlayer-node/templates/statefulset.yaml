@@ -14,7 +14,8 @@ spec:
     metadata:
       labels: {{- include "mln.labels" . | nindent 8 }}
       annotations:
-        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        # Hash the settings, not secret.yaml: rendering that again makes a new random password.
+        checksum/rpc: {{ toJson .Values.rpc | sha256sum }}
     spec:
       serviceAccountName: {{ include "mln.fullname" . }}
       automountServiceAccountToken: false
