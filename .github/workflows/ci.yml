@@ -24,7 +24,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: azure/setup-helm@bf6a7d304bc2fdb57e0331155b7ebf2c504acf0a # v4
       - name: helm lint
-        run: helm lint --strict deploy/helm/mintlayer-node
+        run: helm lint --strict deploy/helm/mintlayer-node deploy/helm/mintlayer-api
       - name: render every supported shape
         run: |
           c=deploy/helm/mintlayer-node
@@ -32,6 +32,7 @@ jobs:
           helm template t $c > rendered/testnet.yaml
           helm template t $c --set network=mainnet > rendered/mainnet.yaml
           helm template t $c --set rpc.existingSecret=from-openbao > rendered/existing-secret.yaml
+          helm template blue deploy/helm/mintlayer-api > rendered/blue.yaml
           # A bad network name must fail the render, not produce a broken pod.
           ! helm template t $c --set network=nope >/dev/null 2>&1
       - name: kubeconform (strict)
@@ -75,13 +76,16 @@ jobs:
           rc=0
           docker run --rm -v "$RUNNER_TEMP/bad:/bad:ro" "$TRIVY" config --quiet --severity HIGH,CRITICAL --exit-code 42 /bad || rc=$?
           test "$rc" -eq 42
-      # shortcut: report only, block once we build our own patched copy of this image.
-      - name: CVEs with a fix in Mintlayer's node image (report)
+      # shortcut: report only, block once we build our own patched copies.
+      - name: CVEs with a fix in the images we deploy (report)
         run: |
-          image="docker.io/mintlayer/node-daemon@$(awk '$1 == "digest:" { print $2 }' deploy/helm/mintlayer-node/values.yaml)"
-          docker run --rm "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed "$image" > report.txt
-          cat report.txt
-          { echo "## $image"; echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          images=$(awk '$1 == "repository:" { r = $2 } $1 == "digest:" { print r "@" $2 }' deploy/helm/*/values.yaml)
+          test "$(wc -w <<< "$images")" -eq 4
+          for image in $images; do
+            docker run --rm -v "$RUNNER_TEMP/trivy:/root/.cache" "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed "$image" > report.txt
+            cat report.txt
+            { echo "## $image"; echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
 
   upstream-repro:
     name: reproduce upstream docker README behaviour

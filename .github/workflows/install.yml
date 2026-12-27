@@ -32,3 +32,52 @@ jobs:
           $K get pods -A
           $K describe pod ml-mintlayer-node-0 | tail -20
           $K logs ml-mintlayer-node-0 --tail=30
+
+  blue:
+    name: run blue (1.4.5) against a real mainnet node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      K: sudo KUBECONFIG=/etc/rancher/rke2/rke2.yaml /var/lib/rancher/rke2/bin/kubectl -n mintlayer
+      HELM: sudo KUBECONFIG=/etc/rancher/rke2/rke2.yaml /usr/local/bin/helm -n mintlayer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      # Mainnet, because 1.4.5 and 1.5.2 use different testnets.
+      - run: sudo ./scripts/install.sh mainnet
+      - name: install blue
+        run: $HELM install blue deploy/helm/mintlayer-api --wait --timeout 8m
+      - name: the API serves the same blocks as the node
+        run: |
+          api=http://$($K get svc blue-api -o jsonpath='{.spec.clusterIP}'):3000/api/v2
+          node=http://$($K get svc ml-mintlayer-node-rpc -o jsonpath='{.spec.clusterIP}'):3030
+          pass=$($K get secret ml-mintlayer-node-rpc -o jsonpath='{.data.password}' | base64 -d)
+          for _ in $(seq 60); do
+            height=$(curl -sf "$api/chain/tip" | jq .block_height)
+            [ "${height:-0}" -ge 1000 ] && break
+            sleep 5
+          done
+          echo "blue has indexed up to block $height"
+          test "$height" -ge 1000
+          from_api=$(curl -sf "$api/chain/1000" | jq -r .)
+          from_node=$(curl -sf -u "mintlayer:$pass" -H 'Content-Type: application/json' "$node" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"chainstate_block_id_at_height","params":[1000]}' | jq -r .result)
+          echo "block 1000: api=$from_api node=$from_node"
+          test -n "$from_api" && test "$from_api" = "$from_node"
+      - name: an unknown pod cannot reach the database
+        run: |
+          image=$($K get pod blue-postgres-0 -o jsonpath='{.spec.containers[0].image}')
+          $K run stranger --image="$image" --restart=Never --command -- pg_isready -h blue-postgres -t 5
+          $K wait --for=jsonpath='{.status.phase}'=Failed pod/stranger --timeout=90s
+          $K logs stranger | grep "no response"
+      - name: upgrade again, the database pod and password must survive
+        run: |
+          state() { $K get pod blue-postgres-0 -o jsonpath='{.metadata.uid}'; $K get secret blue-postgres -o jsonpath='{.data.password}' | sha256sum; }
+          before=$(state)
+          $HELM upgrade blue deploy/helm/mintlayer-api --wait --timeout 5m
+          test "$before" = "$(state)"
+      - name: state
+        if: always()
+        run: |
+          $K get pods
+          for c in postgres scanner api; do echo "--- $c"; $K logs -l app.kubernetes.io/component=$c --tail=25 | cut -c1-300; done

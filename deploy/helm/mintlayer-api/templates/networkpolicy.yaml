@@ -1,0 +1,53 @@
+# Postgres: only this colour's scanner and API get in, nothing goes out.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-postgres
+  labels: {{- include "api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "api.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: postgres
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "api.selectorLabels" . | nindent 14 }}
+            matchExpressions:
+              - { key: app.kubernetes.io/component, operator: In, values: [scanner, api] }
+      ports:
+        - { port: 5432, protocol: TCP }
+---
+# Scanner and API: reach DNS, their own database and the node. Only the API
+# listens on 3000.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-apps
+  labels: {{- include "api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "api.selectorLabels" . | nindent 6 }}
+    matchExpressions:
+      - { key: app.kubernetes.io/component, operator: In, values: [scanner, api] }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - { port: 3000, protocol: TCP }
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "api.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: postgres
+      ports:
+        - { port: 5432, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: mintlayer-node }
+      ports:
+        - { port: {{ .Values.node.port }}, protocol: TCP }

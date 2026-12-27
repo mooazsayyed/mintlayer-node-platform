@@ -1,10 +1,10 @@
 # Mintlayer node on Kubernetes
 
-A Helm chart that runs [Mintlayer's](https://github.com/mintlayer/mintlayer-core) published node image on Kubernetes.
+Helm charts that run [Mintlayer's](https://github.com/mintlayer/mintlayer-core) published images on Kubernetes: the node, and the scanner, database and API that read from it.
 
-**Status: early work.** The chart runs a single node. The indexer, API, GitOps deployment and monitoring are still being designed.
+**Status: early work.** One node and one copy of the API ("blue"). The second copy for safe upgrades, GitOps deployment and monitoring are still being designed.
 
-## What the chart does
+## What the node chart does
 
 - Runs the node as a normal user (uid 10001) with a read-only root filesystem
 - Keeps chain data on a persistent volume
@@ -24,6 +24,16 @@ sudo ./scripts/install.sh testnet
 ```
 
 Both start a testnet node. Settings are in [values.yaml](deploy/helm/mintlayer-node/values.yaml).
+
+### The API
+
+With a mainnet node running, this adds the scanner, Postgres and API at version 1.4.5:
+
+```bash
+helm install blue deploy/helm/mintlayer-api -n mintlayer
+```
+
+Each release has its own database, because a scanner deletes and rebuilds any database written by a different storage version. Scanner and API settings are in [values.yaml](deploy/helm/mintlayer-api/values.yaml).
 
 ---
 
