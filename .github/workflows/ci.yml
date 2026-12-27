@@ -125,3 +125,22 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           docker rm -f readme >/dev/null
+      - name: the fix we suggest to Mintlayer works
+        run: |
+          node=mintlayer/node-daemon:1.5.2; wallet=mintlayer/wallet-cli:1.5.2
+          data="$RUNNER_TEMP/data"; mkdir "$data"
+          docker run -d --name fixed -e ML_USER_ID="$(id -u)" -e ML_GROUP_ID="$(id -g)" \
+            -v "$data:/home/mintlayer/.mintlayer" "$node" node-daemon testnet --rpc-bind-address 0.0.0.0:13030
+          sleep 20
+          docker inspect -f 'node: {{.State.Status}}' fixed | tee state.txt
+          docker top fixed -o uid,args
+          find "$data" -maxdepth 2 -printf '%u %p\n' | sed "s|$data|DATA|"
+          cookie=$(cd "$data" && ls */.cookie)
+          echo "wallet, mounted the README way:"
+          docker run --rm -v "$data:/root/.mintlayer" "$wallet" cat "/root/.mintlayer/$cookie" >/dev/null && readme=works || readme=fails
+          echo "wallet, mounted the suggested way:"
+          docker run --rm -e ML_USER_ID="$(id -u)" -e ML_GROUP_ID="$(id -g)" -v "$data:/home/mintlayer/.mintlayer" \
+            "$wallet" cat "/home/mintlayer/.mintlayer/$cookie" >/dev/null && fix=works || fix=fails
+          echo "cookie $cookie | README: $readme | suggested: $fix" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker rm -f fixed >/dev/null
+          grep -q running state.txt && test "$fix" = works
