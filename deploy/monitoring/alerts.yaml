@@ -1,0 +1,48 @@
+# Tested by tests/alerts_test.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mintlayer
+  namespace: mintlayer
+spec:
+  groups:
+    - name: mintlayer
+      rules:
+        - alert: MintlayerNodeDown
+          expr: up{job="mintlayer-node"} == 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: The node does not answer
+            action: Check the ml-mintlayer-node-0 pod and its logs.
+        - alert: MintlayerNodeStuck
+          # A block normally arrives every 2 minutes. 10m + 20m = 30 minutes without one.
+          expr: changes(mintlayer_node_height[10m]) == 0
+          for: 20m
+          labels: { severity: critical }
+          annotations:
+            summary: No new block for 30 minutes
+            action: Check the node's peers and version. Compare its height with a public explorer.
+        - alert: MintlayerApiDown
+          expr: up{job="mintlayer-api", colour="live"} == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: Users get no answer from the API
+            action: If this started after a switch, git revert it.
+        - alert: MintlayerApiBehind
+          # Quiet during the first download, when everything is behind.
+          expr: (scalar(mintlayer_node_height) - mintlayer_api_height > 10) and on() mintlayer_node_downloading == 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $labels.colour }} is {{ $value }} blocks behind the node"
+            action: If it is live, users see old data. If not, do not switch to it. Check its scanner's logs.
+        - alert: MintlayerForkSoon
+          # Mainnet rules change at block 806500. 21600 blocks is about 30 days.
+          expr: mintlayer_node_height > 806500 - 21600 and mintlayer_node_height < 806500
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: Mainnet rules change in under 30 days
+            action: Every node must run 1.5.0 or later before block 806500.

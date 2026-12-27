@@ -1,0 +1,78 @@
+# promtool test rules: each alert must fire when it should, and stay quiet when it should not.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: everything is fine
+    interval: 1m
+    input_series:
+      - { series: 'up{job="mintlayer-node"}', values: "1x120" }
+      - { series: 'up{job="mintlayer-api", colour="live"}', values: "1x120" }
+      - { series: mintlayer_node_height, values: "700000+1x120" }
+      - { series: mintlayer_node_downloading, values: "0x120" }
+      - { series: 'mintlayer_api_height{colour="live"}', values: "699998+1x120" }
+    alert_rule_test:
+      - { eval_time: 2h, alertname: MintlayerNodeDown }
+      - { eval_time: 2h, alertname: MintlayerNodeStuck }
+      - { eval_time: 2h, alertname: MintlayerApiDown }
+      - { eval_time: 2h, alertname: MintlayerApiBehind }
+      - { eval_time: 2h, alertname: MintlayerForkSoon }
+
+  - name: first download, green far behind is normal
+    interval: 1m
+    input_series:
+      - { series: mintlayer_node_height, values: "100000+100x120" }
+      - { series: mintlayer_node_downloading, values: "1x120" }
+      - { series: 'mintlayer_api_height{colour="green"}', values: "10+50x120" }
+    alert_rule_test:
+      - { eval_time: 2h, alertname: MintlayerApiBehind }
+
+  - name: node and API stop answering
+    interval: 1m
+    input_series:
+      - { series: 'up{job="mintlayer-node"}', values: "0x20" }
+      - { series: 'up{job="mintlayer-api", colour="live"}', values: "0x20" }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MintlayerNodeDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: mintlayer-node }
+            exp_annotations:
+              summary: The node does not answer
+              action: Check the ml-mintlayer-node-0 pod and its logs.
+      - eval_time: 10m
+        alertname: MintlayerApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: mintlayer-api, colour: live }
+            exp_annotations:
+              summary: Users get no answer from the API
+              action: If this started after a switch, git revert it.
+
+  - name: node stops at a block inside the last 30 days, green lags
+    interval: 1m
+    input_series:
+      - { series: mintlayer_node_height, values: "790000x120" }
+      - { series: mintlayer_node_downloading, values: "0x120" }
+      - { series: 'mintlayer_api_height{colour="live"}', values: "790000x120" }
+      - { series: 'mintlayer_api_height{colour="green"}', values: "789900x120" }
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: MintlayerNodeStuck
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: No new block for 30 minutes
+              action: Check the node's peers and version. Compare its height with a public explorer.
+      - eval_time: 2h
+        alertname: MintlayerApiBehind
+        exp_alerts:
+          - exp_labels: { severity: warning, colour: green }
+            exp_annotations:
+              summary: green is 100 blocks behind the node
+              action: If it is live, users see old data. If not, do not switch to it. Check its scanner's logs.
+      - eval_time: 2h
+        alertname: MintlayerForkSoon
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: Mainnet rules change in under 30 days
+              action: Every node must run 1.5.0 or later before block 806500.

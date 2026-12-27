@@ -1,0 +1,19 @@
+# Settings for kube-prometheus-stack (Prometheus, Grafana, Alertmanager).
+prometheus:
+  prometheusSpec:
+    # Pick up our probes and alerts from any namespace.
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 30d
+    retentionSize: 15GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 20Gi } }
+
+# RKE2 keeps these on localhost, so scraping them would only raise false alarms.
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }

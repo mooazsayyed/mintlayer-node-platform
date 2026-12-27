@@ -1,0 +1,164 @@
+# The node and the API have no metrics. json_exporter asks them a question and
+# turns the JSON answer into metrics; there is no code of ours in it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: json-exporter
+  namespace: mintlayer
+data:
+  config.yml: |
+    modules:
+      node:
+        headers: { Content-Type: application/json }
+        body: { content: '{"jsonrpc":"2.0","id":1,"method":"chainstate_info","params":{}}' }
+        http_client_config:
+          basic_auth: { username: mintlayer, password_file: /secret/password }
+        metrics:
+          - { name: mintlayer_node_height, path: '{ .result.best_block_height }', help: Newest block the node has }
+          - { name: mintlayer_node_downloading, path: '{ .result.is_initial_block_download }', help: 1 while the node downloads the chain for the first time }
+      api:
+        metrics:
+          - { name: mintlayer_api_height, path: '{ .block_height }', help: Newest block the API can serve }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: json-exporter
+  namespace: mintlayer
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: json-exporter }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: json-exporter
+        mintlayer.io/rpc-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: json-exporter
+          # v0.8.0
+          image: quay.io/prometheuscommunity/json-exporter@sha256:3aad20d41a0b31dfaaf7ab1a091440e92a82a61ef68b76750eac0ad50a983652
+          args: [--config.file=/config/config.yml]
+          ports:
+            - { name: http, containerPort: 7979 }
+          readinessProbe:
+            httpGet: { path: /metrics, port: http }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: secret, mountPath: /secret, readOnly: true }
+      volumes:
+        - { name: config, configMap: { name: json-exporter } }
+        - name: secret
+          secret: { secretName: ml-mintlayer-node-rpc, items: [{ key: password, path: password }] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: json-exporter
+  namespace: mintlayer
+spec:
+  selector: { app.kubernetes.io/name: json-exporter }
+  ports:
+    - { name: http, port: 7979, targetPort: http }
+---
+# The exporter sends the node's password to any address it is asked to probe.
+# So only the monitoring namespace may ask, and it can only reach the node and the APIs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: json-exporter
+  namespace: mintlayer
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: json-exporter }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - { port: 7979, protocol: TCP }
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: mintlayer-node }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: mintlayer-api, app.kubernetes.io/component: api }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: mintlayer-node
+  namespace: mintlayer
+spec:
+  jobName: mintlayer-node
+  interval: 30s
+  module: node
+  prober: { url: "json-exporter.mintlayer.svc:7979" }
+  targets:
+    staticConfig:
+      static: ["http://ml-mintlayer-node-rpc:3030"]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: mintlayer-api-blue
+  namespace: mintlayer
+spec:
+  jobName: mintlayer-api
+  interval: 30s
+  module: api
+  prober: { url: "json-exporter.mintlayer.svc:7979" }
+  targets:
+    staticConfig:
+      static: ["http://blue-api:3000/api/v2/chain/tip"]
+      labels: { colour: blue }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: mintlayer-api-green
+  namespace: mintlayer
+spec:
+  jobName: mintlayer-api
+  interval: 30s
+  module: api
+  prober: { url: "json-exporter.mintlayer.svc:7979" }
+  targets:
+    staticConfig:
+      static: ["http://green-api:3000/api/v2/chain/tip"]
+      labels: { colour: green }
+---
+# What users get, whichever colour is live.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: mintlayer-api-live
+  namespace: mintlayer
+spec:
+  jobName: mintlayer-api
+  interval: 30s
+  module: api
+  prober: { url: "json-exporter.mintlayer.svc:7979" }
+  targets:
+    staticConfig:
+      static: ["http://api:3000/api/v2/chain/tip"]
+      labels: { colour: live }

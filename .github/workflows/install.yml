@@ -167,3 +167,50 @@ jobs:
           $K get pods -A
           $K -n argocd get application live
           $K -n mintlayer get ingress
+
+  monitoring:
+    name: monitoring sees the node and both colours
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      K: sudo KUBECONFIG=/etc/rancher/rke2/rke2.yaml /var/lib/rancher/rke2/bin/kubectl
+      HELM: sudo KUBECONFIG=/etc/rancher/rke2/rke2.yaml /usr/local/bin/helm -n mintlayer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: sudo ./scripts/install.sh mainnet
+      - name: install blue, green and monitoring side by side
+        run: |
+          $K apply -f deploy/live/
+          $HELM install blue deploy/helm/mintlayer-api --wait --timeout 8m & blue=$!
+          $HELM install green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml --wait --timeout 8m & green=$!
+          sudo ./scripts/monitoring.sh & mon=$!
+          wait $blue; wait $green; wait $mon
+      - name: Prometheus has real numbers, the alerts and the dashboard
+        run: |
+          prom=http://$($K -n monitoring get svc monitoring-kube-prometheus-prometheus -o jsonpath='{.spec.clusterIP}'):9090
+          ask() { curl -sfG "$prom/api/v1/query" --data-urlencode "query=$1" | jq -r '.data.result[] | "\(.metric.colour // "node") \(.value[1])"'; }
+          for _ in $(seq 40); do
+            [ "$(ask 'mintlayer_api_height > 0' | wc -l)" -eq 3 ] && [ "$(ask 'mintlayer_node_height > 0' | wc -l)" -eq 1 ] && break
+            sleep 5
+          done
+          ask mintlayer_node_height; ask mintlayer_node_downloading; ask mintlayer_api_height
+          test "$(ask 'mintlayer_api_height > 0' | wc -l)" -eq 3
+          test "$(ask 'mintlayer_node_height > 0' | wc -l)" -eq 1
+          test "$(ask 'mintlayer_node_downloading == 1' | wc -l)" -eq 1
+          test "$(curl -sf "$prom/api/v1/rules" | jq '[.data.groups[] | select(.name == "mintlayer") | .rules[]] | length')" -eq 5
+          grafana=http://$($K -n monitoring get svc monitoring-grafana -o jsonpath='{.spec.clusterIP}')
+          pass=$($K -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d)
+          for _ in $(seq 12); do curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" | jq -e .dashboard.title && break; sleep 5; done
+          curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" >/dev/null
+
+          echo "stop the node, monitoring must notice"
+          $K -n mintlayer scale statefulset ml-mintlayer-node --replicas=0
+          for _ in $(seq 30); do [ "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1 ] && break; sleep 5; done
+          test "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1
+          echo noticed
+      - name: state
+        if: always()
+        run: |
+          $K get pods -A
+          $K -n mintlayer logs deploy/json-exporter --tail=20
