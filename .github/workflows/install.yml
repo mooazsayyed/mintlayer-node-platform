@@ -204,7 +204,21 @@ jobs:
           grafana=http://$($K -n monitoring get svc monitoring-grafana -o jsonpath='{.spec.clusterIP}')
           pass=$($K -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d)
           for _ in $(seq 12); do curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" | jq -e .dashboard.title && break; sleep 5; done
-          curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" >/dev/null
+          curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" > dashboard.json
+
+          echo "every panel has data"
+          while read -r expr; do
+            for _ in $(seq 36); do
+              n=$(curl -sfG "$prom/api/v1/query" --data-urlencode "query=$expr" | jq '.data.result | length')
+              [ "$n" -gt 0 ] && break
+              case "$expr" in *806500*) break;; esac # empty until the node has synced
+              sleep 5
+            done
+            echo "$n: $expr"
+            case "$expr" in *806500*) ;; *) test "$n" -gt 0;; esac
+          done < <(jq -r '.dashboard.panels[].targets[].expr' dashboard.json)
+          want=1; grep -q 'instance: green #' deploy/live/api.yaml && want=2
+          test "$(ask "$(jq -r '.dashboard.panels[0].targets[0].expr' dashboard.json)")" = "node $want"
 
           echo "stop the node, monitoring must notice"
           $K -n mintlayer scale statefulset ml-mintlayer-node --replicas=0
