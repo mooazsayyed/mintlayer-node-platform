@@ -22,9 +22,10 @@ kubectl -n mintlayer rollout status deployment/json-exporter --timeout=120s
 cat <<'MSG'
 
 Done. Keep port 9100 closed in the firewall: node-exporter listens on the VM itself.
-To see Grafana:
-  on the VM:       kubectl -n monitoring port-forward svc/monitoring-grafana 3001:80
-  on your laptop:  ssh -L 3001:localhost:3001 <user>@<vm>   then open http://localhost:3001
+Grafana: https://grafana.mooazsayyed.com (after scripts/https.sh, DNS and ports 80 and 443)
   user admin, password:
     kubectl -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+Without the domain, from your laptop:
+  on the VM:       kubectl -n monitoring port-forward svc/monitoring-grafana 3001:80
+  on your laptop:  ssh -L 3001:localhost:3001 <user>@<vm>   then open http://localhost:3001
 MSG

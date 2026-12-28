@@ -17,3 +17,16 @@ kubeEtcd: { enabled: false }
 kubeScheduler: { enabled: false }
 kubeControllerManager: { enabled: false }
 kubeProxy: { enabled: false }
+
+# Grafana at https://grafana.mooazsayyed.com, HTTPS only. Needs scripts/https.sh first.
+grafana:
+  grafana.ini:
+    server: { root_url: https://grafana.mooazsayyed.com }
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    hosts: [grafana.mooazsayyed.com]
+    tls: [{ secretName: grafana-tls, hosts: [grafana.mooazsayyed.com] }]
