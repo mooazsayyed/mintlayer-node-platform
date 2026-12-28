@@ -124,6 +124,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/git/repo" && cp -r deploy "$RUNNER_TEMP/git/repo/"
           cd "$RUNNER_TEMP/git/repo"
+          # Always start on blue, whichever colour is live for real.
+          sed -i 's/instance: green #/instance: blue #/' deploy/live/api.yaml
           git init -q -b main && git config user.name ci && git config user.email ci@example.invalid
           git add -A && git commit -q -m start
           git daemon --reuseaddr --export-all --detach --base-path="$RUNNER_TEMP/git"
