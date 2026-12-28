@@ -3,12 +3,19 @@
 # Run on the VM as root, then ./scripts/monitoring.sh. Safe to run again: ./scripts/https.sh
 set -euo pipefail
 
-CHART="oci://quay.io/jetstack/charts/cert-manager:v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016"
+VERSION="v1.22.0"
+SHA256="32282a777ad6a5719960dc9792877520bfa209dd5344e27f642860f28bd19301"
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/rke2/rke2.yaml}"
 export PATH="$PATH:/var/lib/rancher/rke2/bin:/usr/local/bin"
 cd "$(dirname "$0")/.."
 
-helm upgrade --install cert-manager "$CHART" --namespace cert-manager --create-namespace \
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+helm pull oci://quay.io/jetstack/charts/cert-manager --version "$VERSION" --destination "$dir"
+chart="$dir/cert-manager-$VERSION.tgz"
+echo "$SHA256  $chart" | sha256sum -c -
+
+helm upgrade --install cert-manager "$chart" --namespace cert-manager --create-namespace \
   --set crds.enabled=true --wait --timeout 5m
 kubectl apply -f deploy/https/issuer.yaml
 

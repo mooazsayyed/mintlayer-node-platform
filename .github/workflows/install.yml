@@ -187,7 +187,9 @@ jobs:
           $HELM install blue deploy/helm/mintlayer-api --wait --timeout 8m & blue=$!
           $HELM install green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml --wait --timeout 8m & green=$!
           sudo ./scripts/monitoring.sh & mon=$!
-          wait $blue; wait $green; wait $mon
+          sed -i 's/acme-v02/acme-staging-v02/' deploy/https/issuer.yaml # Let's Encrypt's test server
+          sudo ./scripts/https.sh & https=$!
+          wait $blue; wait $green; wait $mon; wait $https
       - name: Prometheus has real numbers, the alerts and the dashboard
         run: |
           prom=http://$($K -n monitoring get svc monitoring-kube-prometheus-prometheus -o jsonpath='{.spec.clusterIP}'):9090
@@ -225,6 +227,10 @@ jobs:
           for _ in $(seq 30); do [ "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1 ] && break; sleep 5; done
           test "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1
           echo noticed
+
+          echo "cert-manager asks for Grafana's certificate"
+          for _ in $(seq 24); do $K -n monitoring get certificate grafana-tls && break; sleep 5; done
+          $K -n monitoring get certificate grafana-tls
 
           echo "Grafana through Traefik: HTTPS answers, plain HTTP does not"
           ip=$($K get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
