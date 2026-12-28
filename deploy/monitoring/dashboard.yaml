@@ -11,44 +11,78 @@ data:
       "uid": "mintlayer",
       "title": "Mintlayer",
       "timezone": "browser",
-      "refresh": "30s",
-      "time": { "from": "now-6h", "to": "now" },
+      "refresh": "5s",
+      "time": {"from": "now-24h", "to": "now"},
       "panels": [
         {
-          "id": 1, "type": "stat", "title": "Node block",
-          "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
-          "fieldConfig": { "defaults": { "unit": "none", "decimals": 0 }, "overrides": [] },
-          "targets": [{ "refId": "A", "expr": "mintlayer_node_height" }]
+          "id": 1,
+          "type": "stat",
+          "title": "Users are on",
+          "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6},
+          "fieldConfig": {"defaults": {"mappings": [{"type": "value", "options": {"1": {"text": "Blue", "color": "blue"}, "2": {"text": "Green", "color": "green"}}}]}, "overrides": []},
+          "targets": [{"refId": "A", "expr": "count(kube_endpointslice_endpoints{namespace=\"mintlayer\", endpointslice=~\"api-[a-z0-9]+\", ready=\"true\", targetref_name=~\"blue-api-.*\"}) or (count(kube_endpointslice_endpoints{namespace=\"mintlayer\", endpointslice=~\"api-[a-z0-9]+\", ready=\"true\", targetref_name=~\"green-api-.*\"}) * 2)"}],
+          "options": {"colorMode": "background", "graphMode": "none"}
         },
         {
-          "id": 2, "type": "stat", "title": "Node status",
-          "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
-          "fieldConfig": { "defaults": { "mappings": [{ "type": "value", "options": {
-            "0": { "text": "Synced", "color": "green" },
-            "1": { "text": "Downloading", "color": "orange" } } }] }, "overrides": [] },
-          "targets": [{ "refId": "A", "expr": "mintlayer_node_downloading" }]
+          "id": 2,
+          "type": "stat",
+          "title": "Blocks behind the node",
+          "gridPos": {"x": 6, "y": 0, "w": 6, "h": 6},
+          "fieldConfig": {"defaults": {"decimals": 0, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 11}]}}, "overrides": []},
+          "targets": [{"refId": "A", "expr": "scalar(mintlayer_node_height) - mintlayer_api_height{colour!=\"live\"}", "legendFormat": "{{colour}}"}],
+          "options": {"graphMode": "none"}
         },
         {
-          "id": 3, "type": "stat", "title": "Blocks behind the node",
-          "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
-          "fieldConfig": { "defaults": { "decimals": 0, "thresholds": { "mode": "absolute", "steps": [
-            { "color": "green", "value": null }, { "color": "red", "value": 11 } ] } }, "overrides": [] },
-          "targets": [{ "refId": "A", "expr": "scalar(mintlayer_node_height) - mintlayer_api_height", "legendFormat": "{{colour}}" }]
+          "id": 3,
+          "type": "stat",
+          "title": "Node block",
+          "gridPos": {"x": 12, "y": 0, "w": 4, "h": 6},
+          "fieldConfig": {"defaults": {"unit": "none", "decimals": 0, "color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": []},
+          "targets": [{"refId": "A", "expr": "mintlayer_node_height"}],
+          "options": {"graphMode": "none"}
         },
         {
-          "id": 4, "type": "stat", "title": "Days to the rule change (block 806500)",
-          "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
-          "fieldConfig": { "defaults": { "decimals": 0 }, "overrides": [] },
-          "targets": [{ "refId": "A", "expr": "((806500 - mintlayer_node_height) / 720) and on() mintlayer_node_downloading == 0" }]
+          "id": 4,
+          "type": "stat",
+          "title": "Node status",
+          "gridPos": {"x": 16, "y": 0, "w": 4, "h": 6},
+          "fieldConfig": {"defaults": {"mappings": [{"type": "value", "options": {"0": {"text": "Synced", "color": "green"}, "1": {"text": "Downloading", "color": "orange"}}}]}, "overrides": []},
+          "targets": [{"refId": "A", "expr": "mintlayer_node_downloading"}],
+          "options": {"graphMode": "none"}
         },
         {
-          "id": 5, "type": "timeseries", "title": "Blocks: node, blue and green",
-          "gridPos": { "x": 0, "y": 5, "w": 24, "h": 11 },
-          "fieldConfig": { "defaults": { "decimals": 0 }, "overrides": [] },
-          "targets": [
-            { "refId": "A", "expr": "mintlayer_node_height", "legendFormat": "node" },
-            { "refId": "B", "expr": "mintlayer_api_height{colour!=\"live\"}", "legendFormat": "{{colour}}" }
-          ]
+          "id": 5,
+          "type": "stat",
+          "title": "Days to the rule change",
+          "gridPos": {"x": 20, "y": 0, "w": 4, "h": 6},
+          "fieldConfig": {"defaults": {"decimals": 0, "color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": []},
+          "targets": [{"refId": "A", "expr": "((806500 - mintlayer_node_height) / 720) and on() mintlayer_node_downloading == 0"}],
+          "options": {"graphMode": "none"}
+        },
+        {
+          "id": 6,
+          "type": "state-timeline",
+          "title": "Which version users are on",
+          "gridPos": {"x": 0, "y": 6, "w": 24, "h": 4},
+          "fieldConfig": {"defaults": {"mappings": [{"type": "value", "options": {"1": {"text": "Blue", "color": "blue"}, "2": {"text": "Green", "color": "green"}}}]}, "overrides": []},
+          "targets": [{"refId": "A", "expr": "count(kube_endpointslice_endpoints{namespace=\"mintlayer\", endpointslice=~\"api-[a-z0-9]+\", ready=\"true\", targetref_name=~\"blue-api-.*\"}) or (count(kube_endpointslice_endpoints{namespace=\"mintlayer\", endpointslice=~\"api-[a-z0-9]+\", ready=\"true\", targetref_name=~\"green-api-.*\"}) * 2)", "legendFormat": "users"}],
+          "options": {"showValue": "always", "legend": {"showLegend": false}}
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "Blocks: the databases filling up",
+          "gridPos": {"x": 0, "y": 10, "w": 14, "h": 11},
+          "fieldConfig": {"defaults": {"decimals": 0}, "overrides": [{"matcher": {"id": "byName", "options": "blue"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "blue"}}]}, {"matcher": {"id": "byName", "options": "green"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]}, {"matcher": {"id": "byName", "options": "node"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "text"}}]}]},
+          "targets": [{"refId": "A", "expr": "mintlayer_node_height", "legendFormat": "node"}, {"refId": "B", "expr": "mintlayer_api_height{colour!=\"live\"}", "legendFormat": "{{colour}}"}]
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "Traffic sent by each API",
+          "gridPos": {"x": 14, "y": 10, "w": 10, "h": 11},
+          "fieldConfig": {"defaults": {"unit": "Bps"}, "overrides": [{"matcher": {"id": "byName", "options": "blue"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "blue"}}]}, {"matcher": {"id": "byName", "options": "green"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]}]},
+          "targets": [{"refId": "A", "expr": "sum by (colour) (label_replace(rate(container_network_transmit_bytes_total{namespace=\"mintlayer\", pod=~\"(blue|green)-api-.*\"}[2m]), \"colour\", \"$1\", \"pod\", \"(blue|green)-.*\"))", "legendFormat": "{{colour}}"}]
         }
       ]
     }

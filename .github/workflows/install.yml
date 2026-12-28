@@ -187,7 +187,9 @@ jobs:
           $HELM install blue deploy/helm/mintlayer-api --wait --timeout 8m & blue=$!
           $HELM install green deploy/helm/mintlayer-api -f deploy/helm/mintlayer-api/green.yaml --wait --timeout 8m & green=$!
           sudo ./scripts/monitoring.sh & mon=$!
-          wait $blue; wait $green; wait $mon
+          sed -i 's/acme-v02/acme-staging-v02/' deploy/https/issuer.yaml # Let's Encrypt's test server
+          sudo ./scripts/https.sh & https=$!
+          wait $blue; wait $green; wait $mon; wait $https
       - name: Prometheus has real numbers, the alerts and the dashboard
         run: |
           prom=http://$($K -n monitoring get svc monitoring-kube-prometheus-prometheus -o jsonpath='{.spec.clusterIP}'):9090
@@ -204,13 +206,36 @@ jobs:
           grafana=http://$($K -n monitoring get svc monitoring-grafana -o jsonpath='{.spec.clusterIP}')
           pass=$($K -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d)
           for _ in $(seq 12); do curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" | jq -e .dashboard.title && break; sleep 5; done
-          curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" >/dev/null
+          curl -sf -u "admin:$pass" "$grafana/api/dashboards/uid/mintlayer" > dashboard.json
+
+          echo "every panel has data"
+          while read -r expr; do
+            for _ in $(seq 36); do
+              n=$(curl -sfG "$prom/api/v1/query" --data-urlencode "query=$expr" | jq '.data.result | length')
+              [ "$n" -gt 0 ] && break
+              case "$expr" in *806500*) break;; esac # empty until the node has synced
+              sleep 5
+            done
+            echo "$n: $expr"
+            case "$expr" in *806500*) ;; *) test "$n" -gt 0;; esac
+          done < <(jq -r '.dashboard.panels[].targets[].expr' dashboard.json)
+          want=1; grep -q 'instance: green #' deploy/live/api.yaml && want=2
+          test "$(ask "$(jq -r '.dashboard.panels[0].targets[0].expr' dashboard.json)")" = "node $want"
 
           echo "stop the node, monitoring must notice"
           $K -n mintlayer scale statefulset ml-mintlayer-node --replicas=0
           for _ in $(seq 30); do [ "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1 ] && break; sleep 5; done
           test "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1
           echo noticed
+
+          echo "cert-manager asks for Grafana's certificate"
+          for _ in $(seq 24); do $K -n monitoring get certificate grafana-tls && break; sleep 5; done
+          $K -n monitoring get certificate grafana-tls
+
+          echo "Grafana through Traefik: HTTPS answers, plain HTTP does not"
+          ip=$($K get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+          curl -skf --resolve grafana.mooazsayyed.com:443:$ip https://grafana.mooazsayyed.com/api/health | jq -e '.database == "ok"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: grafana.mooazsayyed.com' "http://$ip/api/health")" = 404
       - name: state
         if: always()
         run: |
