@@ -10,7 +10,7 @@ spec:
   selector:
     app.kubernetes.io/name: mintlayer-api
     app.kubernetes.io/component: api
-    app.kubernetes.io/instance: blue # <- the live colour: blue or green
+    app.kubernetes.io/instance: green # <- the live colour: blue or green
   ports:
     - { name: http, port: 3000, targetPort: http }
 ---
