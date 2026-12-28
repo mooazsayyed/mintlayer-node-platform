@@ -225,6 +225,11 @@ jobs:
           for _ in $(seq 30); do [ "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1 ] && break; sleep 5; done
           test "$(ask 'up{job="mintlayer-node"} == 0' | wc -l)" -eq 1
           echo noticed
+
+          echo "Grafana through Traefik: HTTPS answers, plain HTTP does not"
+          ip=$($K get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+          curl -skf --resolve grafana.mooazsayyed.com:443:$ip https://grafana.mooazsayyed.com/api/health | jq -e '.database == "ok"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: grafana.mooazsayyed.com' "http://$ip/api/health")" = 404
       - name: state
         if: always()
         run: |
